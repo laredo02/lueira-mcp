@@ -1,0 +1,24 @@
+# English template. Same sections and variables as es.txt.
+
+[asunto]
+Reminder: your lesson tomorrow with $escuela
+
+[cuerpo]
+Hi $nombre,
+This is Skiclass reminding you that tomorrow, $fecha, you have a lesson with us:
+
+$clases
+
+We recommend arriving at the meeting point 10 minutes early.
+
+For any questions, you can call us on $telefono.
+
+Kind regards,
+Abril Campodónico
+Skiclass Team
+
+[clase]
+* $hora_inicio – $hora_fin · $actividad
+  Participants: $participantes
+  Meeting point: $punto_encuentro
+  Instructor: $monitor

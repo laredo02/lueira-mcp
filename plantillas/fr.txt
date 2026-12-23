@@ -1,0 +1,24 @@
+# Modèle en français. Mêmes sections et variables que es.txt.
+
+[asunto]
+Rappel : votre cours de demain avec $escuela
+
+[cuerpo]
+Bonjour $nombre,
+Skiclass vous rappelle que demain, $fecha, vous avez cours avec nous :
+
+$clases
+
+Nous vous conseillons d'arriver au point de rendez-vous 10 minutes en avance.
+
+Pour toute question, vous pouvez appeler le $telefono.
+
+Cordialement,
+Abril Campodónico
+L'équipe Skiclass
+
+[clase]
+* $hora_inicio – $hora_fin · $actividad
+  Participants : $participantes
+  Point de rendez-vous : $punto_encuentro
+  Moniteur/monitrice : $monitor

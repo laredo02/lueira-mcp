@@ -1,0 +1,6 @@
+.env
+.claude
+cache/
+salida/
+__pycache__/
+.claude/settings.local.json

@@ -1,0 +1,24 @@
+# Plantilla en català. Mateixes seccions i variables que es.txt.
+
+[asunto]
+Recordatori: la teva classe de demà amb $escuela
+
+[cuerpo]
+Hola $nombre:
+Des de Skiclass et recordem que demà, $fecha, tens classe amb nosaltres:
+
+$clases
+
+Et recomanem arribar 10 minuts abans al punt de trobada.
+
+Per a qualsevol consulta o dubte pots trucar al $telefono.
+
+Una salutació,
+Abril Campodónico
+Equip de Skiclass
+
+[clase]
+* $hora_inicio – $hora_fin · $actividad
+  Participants: $participantes
+  Punt de trobada: $punto_encuentro
+  Monitor/a: $monitor

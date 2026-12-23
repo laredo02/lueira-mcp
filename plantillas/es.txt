@@ -1,0 +1,29 @@
+# Plantilla en castellano.
+# Secciones: [asunto], [cuerpo] y [clase]. [clase] se repite una vez por cada clase del cliente
+# y el resultado se mete en $clases dentro del cuerpo.
+# Variables: $nombre $fecha $clases $escuela $telefono $email_escuela
+#   en [clase]: $hora_inicio $hora_fin $actividad $participantes $punto_encuentro $monitor
+# Las líneas que empiezan por # se ignoran.
+
+[asunto]
+Recordatorio: tu clase de mañana con $escuela
+
+[cuerpo]
+Hola $nombre:
+Desde Skiclass te recordamos que mañana, $fecha, tienes clase con nosotros:
+
+$clases
+
+Te recomendamos llegar 10 minutos antes al punto de encuentro.
+
+Cualquier consulta o duda puedes llamar al $telefono.
+
+Un saludo,
+Abril Campodónico
+Equipo de Skiclass
+
+[clase]
+* $hora_inicio – $hora_fin · $actividad
+  Participantes: $participantes
+  Punto de encuentro: $punto_encuentro
+  Monitor/a: $monitor
