@@ -88,6 +88,7 @@ def guardar(
         f"# Recordatorios para el {dia.isoformat()}",
         "",
         f"- Generado: {generado}" + (" · **DATOS DE EJEMPLO**" if demo else ""),
+        "- Datos de Lueira leídos en ese momento: lo que haya cambiado después no está incluido.",
         f"- Modo prueba: {'sí, todo iría a ' + ', '.join(cfg.emails_prueba) if cfg.modo_prueba else 'NO, iría a los clientes reales'}",
         "- **No se ha enviado nada.**",
         f"- Clases encontradas: {len(todas)} · Emails: {len(mensajes)} · Sin email: {len(sin_email)}",

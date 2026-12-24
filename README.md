@@ -49,14 +49,18 @@ por el idioma del cliente en Lueira y, si no lo tiene, por el de la clase.
 
 ## Cuota de la API
 
-Cada llamada gasta cuota mensual de Lueira. Una ejecución normal gasta unas 5 llamadas fijas,
-más una por cada cliente nuevo y por cada pedido de cursillo nuevo o modificado. Los contactos
-y los pedidos de cursillo se guardan en `cache/` para no volver a pedirlos. La primera ejecución
-gasta más que las siguientes.
+Cada llamada gasta cuota mensual de Lueira. Como en Lueira puede cambiar cualquier cosa en
+cualquier momento (grupos, días, estados, clientes), cada ejecución lo lee todo de nuevo y no
+reutiliza nada de la anterior. Una ejecución gasta unas 5 llamadas fijas, más una por cada pedido
+de cursillo en curso (unas 15-20) y una por cada alumno de cursillo que empieza ese día. En total,
+unas 20-30 por ejecución.
+
+Los datos son los de la hora a la que se ejecuta: lo que cambie después no está incluido. Ejecútalo
+lo más cerca posible del envío.
 
 ## Seguridad
 
-- `.env`, `cache/` y `salida/` tienen permisos solo para tu usuario y están en `.gitignore`:
+- `.env` y `salida/` tienen permisos solo para tu usuario y están en `.gitignore`:
   contienen la clave y datos personales de clientes.
 - La clave es de solo lectura. `--comprobar` avisa si permite escribir.
 - Si la clave se filtra, rótala en Lueira → Configuración → Desarrolladores → API Keys.

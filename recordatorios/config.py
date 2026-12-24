@@ -12,7 +12,6 @@ RAIZ = Path(__file__).resolve().parent.parent
 RUTA_ENV = RAIZ / ".env"
 DIR_PLANTILLAS = RAIZ / "plantillas"
 DIR_SALIDA = RAIZ / "salida"
-DIR_CACHE = RAIZ / "cache"
 
 
 def _leer_env(ruta: Path) -> dict[str, str]:

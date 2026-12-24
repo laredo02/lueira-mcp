@@ -7,11 +7,13 @@ Tres tipos de clase:
 - Cursillos: la REST no tiene listado de cursillos, así que se usa el MCP:
   list_instructor_course_sessions da los grupos del día y list_course_bookings los
   pedidos de cada cursillo (sin cliente). Después /orders/{id}/items (REST) da el
-  cliente, su email y los días de cada reserva. Eso se guarda en cache/ y solo se
-  vuelve a pedir si la reserva cambia.
+  cliente, su email, el grupo y los días de cada reserva.
 
-Si a alguna reserva le falta el email, se intenta con /customers/{id} (REST), con caché
-de DIAS_CACHE_CLIENTES días.
+Si a alguna reserva le falta el email, se intenta con /customers/{id} (REST).
+
+En Lueira puede cambiar cualquier cosa en cualquier momento (grupos, días, estados,
+clientes), así que NO se reutiliza nada de ejecuciones anteriores: cada ejecución lo lee
+todo de nuevo. Dentro de una misma ejecución sí se evita pedir dos veces lo mismo.
 
 La REST devuelve mucha más información de la necesaria (direcciones, datos de los
 monitores...). Solo se conserva lo que sale en el recordatorio.
@@ -19,20 +21,15 @@ monitores...). Solo se conserva lo que sale en el recordatorio.
 
 from __future__ import annotations
 
-import json
-import os
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
-from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from .config import DIR_CACHE, Config
+from .config import Config
 from .lueira import ClienteMCP, ClienteREST, ErrorLueira
 
-DIAS_CACHE_CLIENTES = 14
-ESTADOS_DEFINITIVOS = {"CONFIRMED", "COMPLETED", "CANCELED"}
 
 
 @dataclass
@@ -96,26 +93,8 @@ def _nombres(lista: Any) -> list[str]:
     return nombres
 
 
-class Cache:
-    def __init__(self, nombre: str) -> None:
-        self.ruta: Path = DIR_CACHE / f"{nombre}.json"
-        self.datos: dict[str, Any] = {}
-        if self.ruta.exists():
-            try:
-                self.datos = json.loads(self.ruta.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                self.datos = {}
-
-    def guardar(self) -> None:
-        DIR_CACHE.mkdir(mode=0o700, exist_ok=True)
-        temporal = self.ruta.with_suffix(".tmp")
-        temporal.write_text(json.dumps(self.datos, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.chmod(temporal, 0o600)
-        os.replace(temporal, self.ruta)
-
-
 def _recortar_items(items: Any) -> list[dict]:
-    """Se queda solo con lo que usa el recordatorio de cursillos (para la caché)."""
+    """Se queda solo con lo que usa el recordatorio de cursillos."""
     campos_co = ("course_name", "group_name", "course_group_id", "customer_name",
                  "is_cancelled", "participant_count", "payment_status")
     campos_sesion = ("id", "starts_at", "ends_at", "participant_name", "course_group_session_id",
@@ -167,8 +146,10 @@ class Recogedor:
         self.mcp = mcp
         self.rest = rest
         self.zona = ZoneInfo(cfg.zona_horaria)
-        self.cache_clientes = Cache("clientes")
-        self.cache_pedidos = Cache("pedidos_cursillo")
+        # Solo para no pedir dos veces lo mismo en esta ejecución; no se guarda en disco.
+        self._clientes: dict[str, dict] = {}
+        self._pedidos: dict[str, dict] = {}
+        self._estados: dict[str, str] = {}
         self.problemas: list[str] = []
         self.grupos_cursillo: dict[str, dict] = {}
 
@@ -285,49 +266,38 @@ class Recogedor:
                 if not r.get("is_cancelled"):
                     por_pedido.setdefault(r["order_id"], []).append(r)
             for pedido_id, reservas_pedido in por_pedido.items():
-                datos = self._pedido_cursillo(pedido_id, reservas_pedido)
+                datos = self._pedido_cursillo(pedido_id)
                 if datos is None:
                     continue
                 del_pedido = self._clases_de_cursillo(datos, pedido_id, curso_id, dia)
                 # El estado del pedido solo se pide si alguien de este pedido puede recibir aviso.
                 if any(c.primer_dia or not self.cfg.cursillos_solo_primer_dia for c in del_pedido):
-                    estado = self._estado_pedido(pedido_id, datos)
+                    estado = self._estado_pedido(pedido_id)
                     for c in del_pedido:
                         c.estado_pedido = estado
                 clases.extend(del_pedido)
-        self.cache_pedidos.guardar()
         return clases
 
-    def _pedido_cursillo(self, pedido_id: str, reservas: list[dict]) -> dict | None:
-        """Items recortados y estado del pedido, con caché.
-
-        Los items se vuelven a pedir si cambian las reservas. El estado se vuelve a pedir
-        siempre que no sea definitivo (un pedido en curso puede confirmarse mañana).
-        """
-        firma = ["v4"] + sorted(f"{r['id']}:{r.get('session_count')}:{r.get('is_cancelled')}" for r in reservas)
-        guardado = self.cache_pedidos.datos.get(pedido_id) or {}
-        if guardado.get("firma") != firma:
+    def _pedido_cursillo(self, pedido_id: str) -> dict | None:
+        """Items recortados del pedido, leídos de Lueira en esta ejecución."""
+        if pedido_id not in self._pedidos:
             try:
                 items = _recortar_items(self.rest.get(f"/orders/{pedido_id}/items"))
             except ErrorLueira as e:
                 self.problemas.append(f"No se pudieron leer los datos del pedido de cursillo {pedido_id}: {e}")
                 return None
-            guardado = {"firma": firma, "items": items, "estado": None,
-                        "guardado": datetime.now().isoformat(timespec="seconds")}
-            self.cache_pedidos.datos[pedido_id] = guardado
-        return guardado
+            self._pedidos[pedido_id] = {"items": items}
+        return self._pedidos[pedido_id]
 
-    def _estado_pedido(self, pedido_id: str, guardado: dict) -> str:
-        """Estado del pedido. Se reutiliza el guardado si es definitivo; si no, se vuelve a
-        pedir, porque un pedido en curso puede confirmarse de un día para otro."""
-        if guardado.get("estado") in ESTADOS_DEFINITIVOS:
-            return guardado["estado"]
-        try:
-            guardado["estado"] = (self.rest.get(f"/orders/{pedido_id}") or {}).get("status") or ""
-        except ErrorLueira as e:
-            self.problemas.append(f"No se pudo leer el estado del pedido de cursillo {pedido_id}: {e}")
-            return ""
-        return guardado["estado"]
+    def _estado_pedido(self, pedido_id: str) -> str:
+        """Estado actual del pedido (puede pasar de en curso a confirmado o cancelado en cualquier momento)."""
+        if pedido_id not in self._estados:
+            try:
+                self._estados[pedido_id] = (self.rest.get(f"/orders/{pedido_id}") or {}).get("status") or ""
+            except ErrorLueira as e:
+                self.problemas.append(f"No se pudo leer el estado del pedido de cursillo {pedido_id}: {e}")
+                return ""
+        return self._estados[pedido_id]
 
     def _clases_de_cursillo(self, datos: dict, pedido_id: str, curso_id: str, dia: date) -> list[Clase]:
         clases = []
@@ -392,30 +362,20 @@ class Recogedor:
     # Contactos -----------------------------------------------------------------
 
     def completar_contactos(self, clases: list[Clase]) -> None:
-        caducidad = datetime.now() - timedelta(days=DIAS_CACHE_CLIENTES)
         for clase in clases:
             if clase.email or clase.contacto_leido or not clase.cliente_id:
                 continue
-            guardado = self.cache_clientes.datos.get(clase.cliente_id)
-            if not guardado or datetime.fromisoformat(guardado["guardado"]) < caducidad:
+            if clase.cliente_id not in self._clientes:
                 try:
-                    c = self.rest.get(f"/customers/{clase.cliente_id}")
+                    self._clientes[clase.cliente_id] = self.rest.get(f"/customers/{clase.cliente_id}") or {}
                 except ErrorLueira as e:
                     self.problemas.append(f"No se pudo leer el cliente {clase.cliente_id}: {e}")
                     continue
-                guardado = {
-                    "email": c.get("email"),
-                    "telefono": c.get("phone"),
-                    "nombre_pila": (c.get("first_name") or "").strip(),
-                    "idioma": c.get("language_code") or "",
-                    "guardado": datetime.now().isoformat(timespec="seconds"),
-                }
-                self.cache_clientes.datos[clase.cliente_id] = guardado
-            clase.email = guardado.get("email") or None
-            clase.telefono = guardado.get("telefono") or None
-            clase.nombre_pila = guardado.get("nombre_pila") or ""
-            clase.idioma_cliente = guardado.get("idioma") or ""
-        self.cache_clientes.guardar()
+            c = self._clientes[clase.cliente_id]
+            clase.email = (c.get("email") or "").strip() or None
+            clase.telefono = (c.get("phone") or "").strip() or None
+            clase.nombre_pila = (c.get("first_name") or "").strip()
+            clase.idioma_cliente = c.get("language_code") or ""
 
     # Todo ----------------------------------------------------------------------
 
