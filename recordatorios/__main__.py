@@ -22,7 +22,7 @@ from .recoger import Clase, Recogedor
 from .salida import guardar
 
 # El MCP solo se usa para los cursillos (la REST no tiene listado de cursillos).
-HERRAMIENTAS_NECESARIAS = {"list_instructor_course_sessions", "list_course_bookings"}
+HERRAMIENTAS_NECESARIAS = {"list_instructor_course_sessions", "list_course_bookings", "list_orders"}
 
 
 def _clientes(cfg: config.Config) -> tuple[ClienteMCP, ClienteREST, Contador]:

@@ -5,8 +5,9 @@ Tres tipos de clase:
   ya trae el pedido con el cliente (email, idioma), así que no hace falta pedir más.
 - Colectivas: GET /group-lessons/orders?starts_from&starts_to (REST), igual.
 - Cursillos: la REST no tiene listado de cursillos, así que se usa el MCP:
-  list_instructor_course_sessions da los grupos del día y list_course_bookings los
-  pedidos de cada cursillo (sin cliente). Después /orders/{id}/items (REST) da el
+  list_instructor_course_sessions da los grupos del día, list_course_bookings los
+  pedidos de cada cursillo (sin cliente) y list_orders cuáles tienen actividad ese día y
+  su estado. Después /orders/{id}/items (REST) da el
   cliente, su email, el grupo y los días de cada reserva.
 
 Si a alguna reserva le falta el email, se intenta con /customers/{id} (REST).
@@ -258,20 +259,60 @@ class Recogedor:
             return []
         cursos = sorted({g["course_id"] for g in con_alumnos})
 
-        clases: list[Clase] = []
+        # Reservas de cada cursillo, de cualquier grupo: el grupo puede cambiar por día.
+        reservas: dict[str, list[str]] = {}  # curso -> pedidos
         for curso_id in cursos:
-            # Todas las reservas del cursillo, de cualquier grupo: el grupo puede cambiar por día.
-            por_pedido: dict[str, list[dict]] = {}
-            for r in self.mcp.listar_todo("list_course_bookings", course_id=curso_id):
-                if not r.get("is_cancelled"):
-                    por_pedido.setdefault(r["order_id"], []).append(r)
-            for pedido_id, reservas_pedido in por_pedido.items():
+            pedidos = {
+                r["order_id"]
+                for r in self.mcp.listar_todo("list_course_bookings", course_id=curso_id)
+                if not r.get("is_cancelled")
+            }
+            reservas[curso_id] = sorted(pedidos)
+
+        # Para no leer todos los pedidos del cursillo, se pide a Lueira qué pedidos con
+        # cursillo tienen actividad ese día (y su estado, de paso). Si con eso no cuadra el
+        # número de alumnos por grupo, se repite leyendo todos los pedidos del cursillo.
+        candidatos = self._pedidos_con_cursillo(dia)
+        clases = self._clases_cursillos(dia, reservas, candidatos)
+        if candidatos is not None and self._descuadres(clases):
+            clases = self._clases_cursillos(dia, reservas, None)
+        return clases
+
+    def _pedidos_con_cursillo(self, dia: date) -> dict[str, str] | None:
+        """{pedido: estado} de los pedidos con cursillo que tienen actividad ese día, o None si falla."""
+        desde, hasta = self._rango(dia)
+        pedidos: dict[str, str] = {}
+        offset = 0
+        try:
+            while True:
+                pagina = self.mcp.llamar(
+                    "list_orders", starts_from=desde, starts_to=hasta, order_item_type=["COURSE"],
+                    fields=["status"], limit=200, offset=offset,
+                )
+                filas = (pagina or {}).get("items") or []
+                for f in filas:
+                    pedidos[f["id"]] = f.get("status") or ""
+                if len(filas) < 200:
+                    return pedidos
+                offset += len(filas)
+        except ErrorLueira:
+            return None
+
+    def _clases_cursillos(self, dia: date, reservas: dict[str, list[str]],
+                          candidatos: dict[str, str] | None) -> list[Clase]:
+        clases: list[Clase] = []
+        for curso_id, pedidos in reservas.items():
+            for pedido_id in pedidos:
+                if candidatos is not None and pedido_id not in candidatos:
+                    continue
                 datos = self._pedido_cursillo(pedido_id)
                 if datos is None:
                     continue
                 del_pedido = self._clases_de_cursillo(datos, pedido_id, curso_id, dia)
-                # El estado del pedido solo se pide si alguien de este pedido puede recibir aviso.
+                # El estado solo hace falta si alguien de este pedido puede recibir aviso.
                 if any(c.primer_dia or not self.cfg.cursillos_solo_primer_dia for c in del_pedido):
+                    if candidatos is not None and pedido_id in candidatos:
+                        self._estados.setdefault(pedido_id, candidatos[pedido_id])
                     estado = self._estado_pedido(pedido_id)
                     for c in del_pedido:
                         c.estado_pedido = estado
@@ -344,20 +385,26 @@ class Recogedor:
                     )
         return clases
 
-    def comprobar_cursillos(self, clases: list[Clase]) -> None:
-        """Compara los alumnos encontrados por grupo con el recuento de Lueira."""
+    def _descuadres(self, clases: list[Clase]) -> list[str]:
+        """Grupos en los que el número de alumnos encontrados no es el que da Lueira."""
         encontrados: dict[str, int] = {}
         for c in clases:
             if c.tipo == "cursillo" and c.grupo_id:
                 encontrados[c.grupo_id] = encontrados.get(c.grupo_id, 0) + c.num_participantes
+        avisos = []
         for grupo_id, g in self.grupos_cursillo.items():
             esperado = g.get("participant_count") or 0
             hay = encontrados.get(grupo_id, 0)
             if esperado != hay:
-                self.problemas.append(
+                avisos.append(
                     f"{(g.get('course_name') or '').strip()} · {g.get('group_name')}: Lueira dice "
                     f"{esperado} alumnos y el programa encuentra {hay}. Revisa ese grupo."
                 )
+        return avisos
+
+    def comprobar_cursillos(self, clases: list[Clase]) -> None:
+        """Compara los alumnos encontrados por grupo con el recuento de Lueira."""
+        self.problemas.extend(self._descuadres(clases))
 
     # Contactos -----------------------------------------------------------------
 

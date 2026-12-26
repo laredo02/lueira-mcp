@@ -51,9 +51,10 @@ por el idioma del cliente en Lueira y, si no lo tiene, por el de la clase.
 
 Cada llamada gasta cuota mensual de Lueira. Como en Lueira puede cambiar cualquier cosa en
 cualquier momento (grupos, días, estados, clientes), cada ejecución lo lee todo de nuevo y no
-reutiliza nada de la anterior. Una ejecución gasta unas 5 llamadas fijas, más una por cada pedido
-de cursillo en curso (unas 15-20) y una por cada alumno de cursillo que empieza ese día. En total,
-unas 20-30 por ejecución.
+reutiliza nada de la anterior. Para no leer todos los pedidos del cursillo, pregunta a Lueira qué
+pedidos con cursillo tienen actividad ese día; si con eso no cuadra el número de alumnos de algún
+grupo, vuelve a leerlos todos. Una ejecución normal gasta unas 20 peticiones (algo más en días con
+muchos cursillos).
 
 Los datos son los de la hora a la que se ejecuta: lo que cambie después no está incluido. Ejecútalo
 lo más cerca posible del envío.
