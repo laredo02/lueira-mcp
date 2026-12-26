@@ -151,6 +151,7 @@ class Recogedor:
         self._clientes: dict[str, dict] = {}
         self._pedidos: dict[str, dict] = {}
         self._estados: dict[str, str] = {}
+        self._referencias: dict[str, str] = {}  # id de pedido -> código que se ve en Lueira
         self.problemas: list[str] = []
         self.grupos_cursillo: dict[str, dict] = {}
 
@@ -287,11 +288,13 @@ class Recogedor:
             while True:
                 pagina = self.mcp.llamar(
                     "list_orders", starts_from=desde, starts_to=hasta, order_item_type=["COURSE"],
-                    fields=["status"], limit=200, offset=offset,
+                    fields=["status", "reference"], limit=200, offset=offset,
                 )
                 filas = (pagina or {}).get("items") or []
                 for f in filas:
                     pedidos[f["id"]] = f.get("status") or ""
+                    if f.get("reference"):
+                        self._referencias[f["id"]] = f["reference"]
                 if len(filas) < 200:
                     return pedidos
                 offset += len(filas)
@@ -309,6 +312,8 @@ class Recogedor:
                 if datos is None:
                     continue
                 del_pedido = self._clases_de_cursillo(datos, pedido_id, curso_id, dia)
+                for c in del_pedido:
+                    c.referencia = self._referencias.get(pedido_id, pedido_id)
                 # El estado solo hace falta si alguien de este pedido puede recibir aviso.
                 if any(c.primer_dia or not self.cfg.cursillos_solo_primer_dia for c in del_pedido):
                     if candidatos is not None and pedido_id in candidatos:
